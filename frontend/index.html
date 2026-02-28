@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>THE LINK SHRINKER</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <style>
+      body {
+        background-color: #ffde00;
+        font-family: "Courier New", monospace;
+        color: #000;
+        padding: 40px 20px;
+        line-height: 1.2;
+      }
+
+      .container {
+        max-width: 900px;
+        margin: 0 auto;
+      }
+
+      h1 {
+        font-size: 4rem;
+        background: #000;
+        color: #fff;
+        display: inline-block;
+        padding: 10px 20px;
+        transform: rotate(-2deg);
+        margin-bottom: 50px;
+        border: 4px solid #fff;
+        box-shadow: 10px 10px 0px #ff4e00;
+      }
+
+      .section {
+        background: #fff;
+        border: 5px solid #000;
+        padding: 20px;
+        margin-bottom: 30px;
+        box-shadow: 15px 15px 0px #000;
+        position: relative;
+      }
+
+      .section::before {
+        content: "PROPERTY OF SHRINKER";
+        position: absolute;
+        top: -15px;
+        right: 10px;
+        background: #ff4e00;
+        color: white;
+        padding: 2px 8px;
+        font-size: 10px;
+        border: 2px solid #000;
+      }
+
+      input[type="text"] {
+        width: 70%;
+        padding: 15px;
+        border: 4px solid #000;
+        font-family: inherit;
+        font-weight: bold;
+        font-size: 1.2rem;
+        outline: none;
+      }
+
+      button {
+        background: #6c63ff;
+        color: white;
+        border: 4px solid #000;
+        padding: 15px 25px;
+        font-family: inherit;
+        font-weight: 900;
+        cursor: pointer;
+        text-transform: uppercase;
+        transition: 0.1s;
+      }
+
+      button:hover {
+        transform: translate(-4px, -4px);
+        box-shadow: 4px 4px 0px #000;
+      }
+
+      button:active {
+        transform: translate(0, 0);
+        box-shadow: none;
+      }
+
+      #result-box {
+        margin-top: 20px;
+        font-weight: bold;
+        text-decoration: underline;
+      }
+
+      .url-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 15px;
+        margin-top: 20px;
+      }
+
+      .url-card {
+        border: 3px solid #000;
+        padding: 10px;
+        background: #a3ffb4;
+        cursor: pointer;
+        transition: 0.2s;
+      }
+
+      .url-card:nth-child(even) {
+        background: #ff9efc;
+      }
+      .url-card:hover {
+        transform: scale(1.05);
+        z-index: 10;
+      }
+      .url-card.active {
+        background: #000 !important;
+        color: #fff;
+      }
+
+      #chart-wrapper {
+        background: #fff;
+        border: 4px solid #000;
+        height: 300px;
+        margin-top: 20px;
+      }
+
+      .blob {
+        position: fixed;
+        width: 100px;
+        height: 100px;
+        background: #000;
+        border-radius: 50%;
+        z-index: -1;
+        opacity: 0.1;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="toast"
+      style="
+        position: fixed;
+        bottom: -100px;
+        right: 20px;
+        background: #ff4e00;
+        color: white;
+        border: 4px solid #000;
+        padding: 15px 30px;
+        font-weight: 900;
+        box-shadow: 8px 8px 0px #000;
+        transition: bottom 0.4s;
+        z-index: 1000;
+      "
+    >
+      COPIED!
+    </div>
+    <div class="blob" style="top: 10%; left: 5%"></div>
+    <div class="blob" style="bottom: 10%; right: 5%; width: 200px"></div>
+
+    <div class="container">
+      <h1>SHRINK.IT</h1>
+
+      <div class="section">
+        <p style="margin-bottom: 10px; font-weight: 900">FEED ME A LONG URL:</p>
+        <div style="display: flex; gap: 10px">
+          <input type="text" id="url-input" placeholder="http://..." />
+          <button id="shorten-btn">CRUNCH!</button>
+        </div>
+        <div id="result-box"></div>
+      </div>
+
+      <div class="section">
+        <h3 style="text-transform: uppercase">The Inventory</h3>
+        <div id="url-list" class="url-grid">
+          <div style="padding: 20px">Checking the filing cabinet...</div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+          "
+        >
+          <h3 id="chart-alias">NO DATA SELECTED</h3>
+          <button id="refresh-btn" style="padding: 5px 10px; font-size: 10px">
+            Force Update
+          </button>
+        </div>
+        <div id="chart-wrapper">
+          <canvas id="analytics-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const API = "http://localhost:5000";
+      let chart = null;
+      let activeAlias = null;
+
+      async function loadUrls() {
+        try {
+          const res = await fetch(`${API}/api/urls`);
+          const urls = await res.json();
+          const list = document.getElementById("url-list");
+
+          if (!urls.length) {
+            list.innerHTML = "<div>EMPTY. SO EMPTY.</div>";
+            return;
+          }
+
+          list.innerHTML = urls
+            .map(
+              (u) => `
+            <div class="url-card ${activeAlias === u.alias ? "active" : ""}" onclick="selectUrl('${u.alias}')">
+              <strong>/${u.alias}</strong>
+              <div style="font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${u.long_url}</div>
+            </div>
+          `,
+            )
+            .join("");
+        } catch (e) {
+          document.getElementById("url-list").innerHTML = "BACKEND IS DEAD.";
+        }
+      }
+
+      window.selectUrl = (alias) => {
+        activeAlias = alias;
+        document.getElementById("chart-alias").innerText =
+          "TRACKING: /" + alias;
+        loadUrls();
+        loadChart(alias);
+      };
+
+      async function loadChart(alias) {
+        try {
+          const res = await fetch(`${API}/api/analytics/${alias}`);
+          const data = await res.json();
+          renderChart(data.clicks_by_day);
+        } catch (e) {
+          console.error("Chart fail");
+        }
+      }
+
+      function renderChart(clicksByDay) {
+        const labels = Object.keys(clicksByDay);
+        const values = Object.values(clicksByDay);
+        if (chart) chart.destroy();
+        const ctx = document.getElementById("analytics-chart").getContext("2d");
+        chart = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "CLICKS",
+                data: values,
+                backgroundColor: "#ff4e00",
+                borderColor: "#000",
+                borderWidth: 3,
+              },
+            ],
+          },
+          options: {
+            maintainAspectRatio: false,
+            scales: {
+              y: { beginAtZero: true, grid: { color: "#000" } },
+              x: { grid: { display: false } },
+            },
+          },
+        });
+      }
+      function showToast(msg) {
+        const t = document.getElementById("toast");
+        t.innerText = msg;
+        t.style.bottom = "30px";
+        setTimeout(() => {
+          t.style.bottom = "-100px";
+        }, 2000);
+      }
+      document.getElementById("shorten-btn").onclick = async () => {
+        const url = document.getElementById("url-input").value;
+        const res = await fetch(`${API}/api/shorten`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const resultBox = document.getElementById("result-box");
+          resultBox.innerHTML = `
+        <div id="copy-target" style="cursor:pointer; background:#000; color:#4ade80; padding:10px; margin-top:10px; display:inline-block; border:2px dashed #4ade80;">
+          ${data.short_url}
+        </div>
+        <p style="font-size:10px; margin-top:5px;">↑ CLICK LINK TO COPY</p>
+      `;
+          document.getElementById("copy-target").onclick = () => {
+            navigator.clipboard.writeText(data.short_url);
+            showToast("LINK COPIED TO CLIPBOARD!");
+          };
+
+          document.getElementById("url-input").value = "";
+          loadUrls();
+        } else {
+          document.getElementById("result-box").innerHTML =
+            "ERROR! " + (data.error || "Too many tries");
+        }
+      };
+
+      loadUrls();
+    </script>
+  </body>
+</html>
